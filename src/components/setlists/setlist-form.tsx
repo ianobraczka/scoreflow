@@ -63,6 +63,7 @@ export function SetlistForm({
     updateSetlist,
     deleteSetlist,
     syncSetlistItems,
+    shareSetlist,
   } = useLibrary();
   const offline = useOffline();
 
@@ -178,6 +179,22 @@ export function SetlistForm({
       if (mode === "edit" && setlistId) {
         await updateSetlist(setlistId, { name, description: desc });
         await syncSetlistItems(setlistId, scoreIds);
+
+        // setlist compartilhada: libera no Drive as músicas que acabaram de entrar
+        if (source?.share_token) {
+          shareSetlist(setlistId)
+            .then(({ failed }) => {
+              if (failed.length > 0) {
+                toast.warning(
+                  `${failed.length} música(s) nova(s) não puderam ser liberadas para o link compartilhado.`,
+                );
+              }
+            })
+            .catch((err) => {
+              console.error(err);
+              toast.error("Setlist salva, mas não foi possível liberar as músicas novas no link compartilhado.");
+            });
+        }
 
         // se estava offline, baixa as músicas novas em segundo plano
         if (offline.isOffline(setlistId)) {

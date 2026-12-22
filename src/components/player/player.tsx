@@ -25,12 +25,14 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { SignOutButton } from "@/components/theme/sign-out-button";
+import { toast } from "sonner";
 import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { usePlayerData, type PlayerSong } from "@/hooks/use-player-data";
 import { useWakeLock } from "@/hooks/use-wake-lock";
 import { signInWithGoogle } from "@/lib/auth";
 import { DriveFileError, fetchDrivePdf } from "@/lib/google/drive";
+import { openPdfPicker } from "@/lib/google/picker";
 import { ReauthRequiredError } from "@/lib/google/token-client";
 import { getCachedPdf } from "@/lib/offline/db";
 import { Document, Page } from "@/lib/pdf-setup";
@@ -53,7 +55,7 @@ const INVERT_FILTER = "invert(0.92) hue-rotate(180deg)";
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
 
-type LoadError = { message: string; reauth: boolean };
+type LoadError = { message: string; reauth: boolean; authorize?: boolean };
 
 export function Player({ scoreId, setlistId }: PlayerProps) {
   const state = usePlayerData(scoreId, setlistId);
@@ -191,7 +193,13 @@ function Stage({
         if (err instanceof ReauthRequiredError) {
           setError({ message: err.message, reauth: true });
         } else if (err instanceof DriveFileError) {
-          setError({ message: err.message, reauth: err.status === 403 });
+          setError({
+            message: err.message,
+            reauth: err.status === 403,
+            // 404/403: com drive.file o app talvez ainda não tenha acesso ao arquivo
+            // (ex.: setlist compartilhada por um amigo) — o Picker concede esse acesso
+            authorize: err.status === 403 || err.status === 404,
+          });
         } else {
           console.error(err);
           setError({
@@ -519,6 +527,19 @@ function Stage({
 
   const isLastPage = numPages > 0 && page >= numPages;
   const progressPct = numPages > 0 ? Math.round((page / numPages) * 100) : 0;
+  const authorizeCurrent = useCallback(async () => {
+    try {
+      const picked = await openPdfPicker({
+        fileIds: [current.googleFileId],
+        title: "Autorizar esta partitura",
+      });
+      if (picked.some((f) => f.id === current.googleFileId)) setAttempt((a) => a + 1);
+    } catch (err) {
+      console.error(err);
+      toast.error(err instanceof Error ? err.message : "Não foi possível abrir o Google Drive.");
+    }
+  }, [current.googleFileId]);
+
   const reauthTarget = `/play/${current.scoreId}${setlist ? `?setlistId=${setlist.id}` : ""}`;
 
   // ------------------------------------------------------------------- UI
@@ -594,8 +615,16 @@ function Stage({
               <Button variant="secondary" onClick={() => setAttempt((a) => a + 1)}>
                 Tentar novamente
               </Button>
+              {error.authorize && (
+                <Button onClick={authorizeCurrent}>Autorizar acesso ao arquivo</Button>
+              )}
               {error.reauth && (
-                <Button onClick={() => signInWithGoogle(reauthTarget)}>Reconectar Google</Button>
+                <Button
+                  variant={error.authorize ? "secondary" : "default"}
+                  onClick={() => signInWithGoogle(reauthTarget)}
+                >
+                  Reconectar Google
+                </Button>
               )}
               <Button asChild variant="ghost">
                 <Link href={backHref}>Voltar</Link>

@@ -2,18 +2,20 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CloudCheck, Loader2, Pencil, Play } from "lucide-react";
+import { ArrowLeft, CloudCheck, Loader2, Pencil, Play, Share2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useLibrary } from "@/hooks/use-library";
 import { useOffline } from "@/hooks/use-offline";
 import type { Score } from "@/types";
 import { EditScoreDialog } from "./edit-score-dialog";
+import { ShareDialog } from "./share-dialog";
 
 export function SetlistDetail({ setlistId }: { setlistId: string }) {
   const { setlists, scoreById, itemsOf, loading } = useLibrary();
   const offline = useOffline();
   const [editing, setEditing] = useState<Score | null>(null);
+  const [sharing, setSharing] = useState(false);
 
   const setlist = setlists.find((s) => s.id === setlistId);
   const songs = useMemo(
@@ -61,6 +63,7 @@ export function SetlistDetail({ setlistId }: { setlistId: string }) {
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight">{setlist.name}</h1>
             {isOffline && <Badge variant="success">Offline</Badge>}
+            {setlist.share_token && <Badge variant="tone">Compartilhada</Badge>}
           </div>
           {setlist.description && (
             <p className="mt-1 text-muted-foreground">{setlist.description}</p>
@@ -71,6 +74,9 @@ export function SetlistDetail({ setlistId }: { setlistId: string }) {
         </div>
 
         <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+          <Button variant="outline" onClick={() => setSharing(true)}>
+            <Share2 /> Compartilhar
+          </Button>
           <Button asChild variant="outline">
             <Link href={`/setlists/${setlistId}/edit`}>
               <Pencil /> Editar Setlist
@@ -150,6 +156,7 @@ export function SetlistDetail({ setlistId }: { setlistId: string }) {
       )}
 
       <EditScoreDialog score={editing} onOpenChange={(o) => !o && setEditing(null)} />
+      <ShareDialog setlist={setlist} open={sharing} onOpenChange={setSharing} />
     </div>
   );
 }

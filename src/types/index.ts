@@ -7,6 +7,7 @@ export interface Score {
   musical_key: string | null;
   bpm: number | null;
   tags: string[];
+  drive_link_shared: boolean;
   created_at: string;
 }
 
@@ -20,6 +21,9 @@ export interface Setlist {
   user_id: string;
   name: string;
   description: string | null;
+  /** token público do link/QR; null = não compartilhada */
+  share_token: string | null;
+  shared_at: string | null;
   created_at: string;
 }
 

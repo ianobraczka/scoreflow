@@ -35,7 +35,7 @@ export async function fetchDrivePdf(
     if (res.status === 404 || res.status === 403) {
       throw new DriveFileError(
         res.status,
-        "Não encontramos este arquivo no seu Drive ou o ScoreFlow perdeu o acesso a ele. Tente importá-lo novamente.",
+        "O ScoreFlow não tem acesso a este arquivo (ele pode ter sido movido, apagado ou ainda não autorizado por você). Autorize-o novamente para continuar.",
       );
     }
     throw new DriveFileError(res.status, `Erro ao baixar o PDF (${res.status}).`);

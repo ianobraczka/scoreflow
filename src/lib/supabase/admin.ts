@@ -2,8 +2,10 @@ import "server-only";
 import { createClient } from "@supabase/supabase-js";
 
 /**
- * Client com service_role: ignora RLS. USAR APENAS NO SERVIDOR e somente para
- * a tabela `google_tokens`. Nunca importar de um Client Component.
+ * Client com service_role: ignora RLS. USAR APENAS NO SERVIDOR, e só para:
+ *  - a tabela `google_tokens` (inacessível ao usuário);
+ *  - ler uma setlist compartilhada pelo token público (`lib/share/shared-setlist`).
+ * Nunca importar de um Client Component.
  */
 export function createAdminClient() {
   return createClient(

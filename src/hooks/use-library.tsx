@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { ReauthRequiredError } from "@/lib/google/token-client";
 import { stripPdfExtension } from "@/lib/utils";
 import type {
   PickedFile,
@@ -18,6 +19,12 @@ import type {
   Setlist,
   SetlistItem,
 } from "@/types";
+
+export interface ShareFailure {
+  scoreId: string;
+  title: string;
+  reason: string;
+}
 
 interface LibraryContextValue {
   userId: string;
@@ -46,6 +53,14 @@ interface LibraryContextValue {
   deleteSetlist: (id: string) => Promise<void>;
   /** Faz o setlist conter exatamente `orderedScoreIds`, nessa ordem. */
   syncSetlistItems: (setlistId: string, orderedScoreIds: string[]) => Promise<void>;
+
+  /**
+   * Ativa (ou sincroniza) o compartilhamento por link/QR: libera os PDFs no Drive e
+   * gera o token. `failed` lista as músicas que o Drive não deixou liberar.
+   */
+  shareSetlist: (setlistId: string) => Promise<{ token: string; failed: ShareFailure[] }>;
+  /** Revoga o link e remove do Drive as permissões públicas criadas pelo app. */
+  unshareSetlist: (setlistId: string) => Promise<{ failed: number }>;
 }
 
 const LibraryContext = createContext<LibraryContextValue | null>(null);
@@ -75,6 +90,8 @@ export function LibraryProvider({
   itemsRef.current = items;
   const scoresRef = useRef(scores);
   scoresRef.current = scores;
+  const setlistsRef = useRef(setlists);
+  setlistsRef.current = setlists;
 
   const refresh = useCallback(async () => {
     const [s, l, i] = await Promise.all([
@@ -193,6 +210,10 @@ export function LibraryProvider({
 
   const deleteSetlist = useCallback<LibraryContextValue["deleteSetlist"]>(
     async (id) => {
+      // setlist compartilhada: derruba o link e fecha os PDFs no Drive antes de apagar
+      if (setlistsRef.current.find((s) => s.id === id)?.share_token) {
+        await fetch(`/api/setlists/${id}/share`, { method: "DELETE" }).catch(() => {});
+      }
       const { error } = await supabase.from("setlists").delete().eq("id", id);
       if (error) throw error;
       setSetlists((prev) => prev.filter((s) => s.id !== id));
@@ -254,6 +275,44 @@ export function LibraryProvider({
     [supabase],
   );
 
+  // ----------------------------------------------------------- compartilhar
+  const shareSetlist = useCallback<LibraryContextValue["shareSetlist"]>(
+    async (setlistId) => {
+      const res = await fetch(`/api/setlists/${setlistId}/share`, { method: "POST" });
+      const body = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        failed?: ShareFailure[];
+        error?: string;
+        message?: string;
+      };
+      if (res.status === 401) throw new ReauthRequiredError();
+      if (res.status === 422 && body.error === "drive_share_failed") {
+        const names = (body.failed ?? []).map((f) => f.title).join(", ");
+        throw new Error(
+          `O Google Drive não permitiu liberar os PDFs para compartilhamento (${names}). ` +
+            "Se você usa Google Workspace, o administrador pode ter bloqueado links públicos.",
+        );
+      }
+      if (!res.ok || !body.token) {
+        throw new Error(body.message ?? "Não foi possível ativar o compartilhamento.");
+      }
+      await refresh();
+      return { token: body.token, failed: body.failed ?? [] };
+    },
+    [refresh],
+  );
+
+  const unshareSetlist = useCallback<LibraryContextValue["unshareSetlist"]>(
+    async (setlistId) => {
+      const res = await fetch(`/api/setlists/${setlistId}/share`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Não foi possível parar o compartilhamento.");
+      const body = (await res.json().catch(() => ({}))) as { failed?: number };
+      await refresh();
+      return { failed: body.failed ?? 0 };
+    },
+    [refresh],
+  );
+
   const value = useMemo<LibraryContextValue>(
     () => ({
       userId,
@@ -271,11 +330,13 @@ export function LibraryProvider({
       updateSetlist,
       deleteSetlist,
       syncSetlistItems,
+      shareSetlist,
+      unshareSetlist,
     }),
     [
       userId, loading, error, scores, setlists, items, scoreById, itemsOf, refresh,
       ensureScores, updateScore, createSetlist, updateSetlist, deleteSetlist,
-      syncSetlistItems,
+      syncSetlistItems, shareSetlist, unshareSetlist,
     ],
   );
 

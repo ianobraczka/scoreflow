@@ -48,6 +48,16 @@ function loadPickerApi() {
   return pickerLoader;
 }
 
+export interface PdfPickerOptions {
+  /**
+   * Restringe o Picker a estes arquivos (ids do Drive). Usado para o destinatário de uma
+   * setlist compartilhada autorizar os PDFs: com `drive.file`, o app só lê o que passou
+   * pelo Picker. Uma segunda aba ("Compartilhados comigo") serve de reserva.
+   */
+  fileIds?: string[];
+  title?: string;
+}
+
 /**
  * Abre o Google Picker oficial filtrado para PDFs e resolve com os arquivos
  * escolhidos ([] se o usuário cancelar).
@@ -55,7 +65,7 @@ function loadPickerApi() {
  * Com o escopo `drive.file`, o app só passa a ter acesso aos arquivos que o
  * usuário seleciona aqui — por isso `setAppId` (número do projeto) é obrigatório.
  */
-export async function openPdfPicker(): Promise<PickedFile[]> {
+export async function openPdfPicker(options: PdfPickerOptions = {}): Promise<PickedFile[]> {
   const apiKey = process.env.NEXT_PUBLIC_GOOGLE_API_KEY;
   const appId = process.env.NEXT_PUBLIC_GOOGLE_APP_ID;
   if (!apiKey || !appId) {
@@ -65,22 +75,43 @@ export async function openPdfPicker(): Promise<PickedFile[]> {
   }
 
   const [token] = await Promise.all([getGoogleAccessToken(), loadPickerApi()]);
+  const fileIds = options.fileIds?.length ? Array.from(new Set(options.fileIds)) : null;
 
   return new Promise<PickedFile[]>((resolve) => {
-    const view = new google.picker.DocsView(google.picker.ViewId.DOCS)
-      .setMimeTypes("application/pdf")
-      .setIncludeFolders(true) // permite navegar entre pastas
-      .setSelectFolderEnabled(false) // mas só seleciona arquivos
-      .setMode(google.picker.DocsViewMode.LIST);
+    const builder = new google.picker.PickerBuilder();
 
-    const picker = new google.picker.PickerBuilder()
-      .addView(view)
+    if (fileIds) {
+      builder.addView(
+        new google.picker.DocsView(google.picker.ViewId.DOCS)
+          .setMimeTypes("application/pdf")
+          .setFileIds(fileIds.join(","))
+          .setSelectFolderEnabled(false)
+          .setMode(google.picker.DocsViewMode.LIST),
+      );
+      builder.addView(
+        new google.picker.DocsView(google.picker.ViewId.DOCS)
+          .setMimeTypes("application/pdf")
+          .setOwnedByMe(false) // "Compartilhados comigo"
+          .setSelectFolderEnabled(false)
+          .setMode(google.picker.DocsViewMode.LIST),
+      );
+    } else {
+      builder.addView(
+        new google.picker.DocsView(google.picker.ViewId.DOCS)
+          .setMimeTypes("application/pdf")
+          .setIncludeFolders(true) // permite navegar entre pastas
+          .setSelectFolderEnabled(false) // mas só seleciona arquivos
+          .setMode(google.picker.DocsViewMode.LIST),
+      );
+    }
+
+    const picker = builder
       .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
       .setOAuthToken(token)
       .setDeveloperKey(apiKey)
       .setAppId(appId)
       .setLocale("pt-BR")
-      .setTitle("Importar partituras (PDF)")
+      .setTitle(options.title ?? "Importar partituras (PDF)")
       .setCallback((data: google.picker.ResponseObject) => {
         const action = data[google.picker.Response.ACTION];
         if (action === google.picker.Action.PICKED) {

@@ -34,6 +34,7 @@ cp .env.example .env.local
 
 1. Crie um projeto.
 2. **SQL Editor** → cole e execute `supabase/schema.sql` (tabelas, RLS, função de reordenação).
+   Projeto criado antes do recurso de compartilhamento? Execute só `supabase/share-migration.sql`.
 3. **Project Settings → API**: copie `Project URL`, `anon public` e `service_role` para o `.env.local`.
 4. **Authentication → Providers → Google**: habilite e informe o *Client ID* e *Client Secret* do passo 3.
 5. **Authentication → URL Configuration**
@@ -84,11 +85,30 @@ npm run dev     # http://localhost:3000
 | `/setlists/new` | Nova setlist (`?from=<id>` duplica uma existente) |
 | `/setlists/[id]` | Detalhe: lista numerada e botão Modo Palco |
 | `/setlists/[id]/edit` | Editar setlist |
+| `/s/[token]` | Setlist recebida por link/QR: prévia + "Salvar cópia no meu dashboard" |
 | `/play/[scoreId]?setlistId=...` | Leitor / Modo Palco |
 
 Rotas privadas redirecionam para `/login` e voltam à rota original após o login (cookie `sf_next`).
 A tela de Biblioteca separada foi removida: PDFs entram direto na setlist pelo Google Picker. Tom, compositor, BPM e
 tags de cada música são editados pelo lápis na lista do detalhe da setlist.
+
+## Compartilhar setlist (link / QR code)
+
+No detalhe da setlist, **Compartilhar** gera um link `/s/<token>` e um QR code.
+
+- **Dono**: ao ativar, o ScoreFlow define os PDFs da setlist como *"qualquer pessoa com o link" (leitura)* no
+  Drive — com `drive.file`, é isso que permite ao app do amigo autorizá-los no Picker. Só as permissões criadas pelo
+  próprio app são revertidas (coluna `scores.drive_link_shared`); arquivos que já eram públicos nunca são alterados.
+  **Parar de compartilhar** invalida o link na hora e remove essas permissões (a menos que outra setlist compartilhada
+  ainda use o PDF). Excluir uma setlist compartilhada faz o mesmo. Reativar gera um token novo.
+- **Amigo**: abre o link (faz login com Google se precisar), vê a prévia e clica em *Salvar cópia*. O Google Picker abre
+  já filtrado nos arquivos da setlist para ele autorizá-los; depois é criada uma setlist **independente** no dashboard
+  dele (com tom/compositor/BPM/tags). Se ele pular algum arquivo, o leitor oferece "Autorizar acesso ao arquivo".
+- **Segurança**: token aleatório de 144 bits; a página lê a setlist no servidor (service_role) só pelo token e expõe
+  apenas título/compositor/tom/BPM/tags e o id do arquivo no Drive — nunca e-mail nem ids internos. A RLS continua
+  "somente o dono". A página usa `noindex` e `<meta name="referrer" content="no-referrer">`.
+- Limitação: arquivos dos quais você não é dono (ou que o Workspace proíbe compartilhar publicamente) não podem ser
+  liberados; o app avisa quais foram.
 
 ## Tema
 

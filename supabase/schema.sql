@@ -19,6 +19,8 @@ create table public.scores (
   musical_key    text,                       -- ex.: "Cm", "G"
   bpm            integer check (bpm is null or (bpm > 0 and bpm <= 400)),
   tags           text[] not null default '{}',
+  -- true quando o ScoreFlow criou a permissão "qualquer pessoa com o link" no Drive
+  drive_link_shared boolean not null default false,
   created_at     timestamptz not null default now(),
   -- evita importar o mesmo arquivo do Drive duas vezes
   constraint scores_user_file_unique unique (user_id, google_file_id)
@@ -36,10 +38,15 @@ create table public.setlists (
                 references auth.users (id) on delete cascade,
   name        text not null check (char_length(btrim(name)) > 0),
   description text,
+  -- compartilhamento por link/QR: token aleatório, NULL = não compartilhada
+  share_token text,
+  shared_at   timestamptz,
   created_at  timestamptz not null default now()
 );
 
 create index setlists_user_idx on public.setlists (user_id, created_at);
+create unique index setlists_share_token_key
+  on public.setlists (share_token) where share_token is not null;
 
 -- ---------------------------------------------------------------------
 -- 3. setlist_items — relação N:N ordenada

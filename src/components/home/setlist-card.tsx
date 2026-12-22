@@ -64,6 +64,7 @@ export function SetlistCard({
             {songCount} {songCount === 1 ? "música" : "músicas"}
           </span>
           {isOffline && <Badge variant="success">Offline</Badge>}
+          {setlist.share_token && <Badge variant="tone">Compartilhada</Badge>}
         </div>
       </div>
 
