@@ -39,6 +39,7 @@ export function ShareDialog({
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState<ShareFailure[]>([]);
   const [confirmingStop, setConfirmingStop] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const token = setlist.share_token;
@@ -120,7 +121,10 @@ export function ShareDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => {
-        if (!o) setConfirmingStop(false);
+        if (!o) {
+          setConfirmingStop(false);
+          setAcknowledged(false);
+        }
         onOpenChange(o);
       }}
     >
@@ -136,13 +140,40 @@ export function ShareDialog({
 
         {!token ? (
           <div className="grid gap-4">
-            <div className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
-              <p className="mb-1 font-medium text-foreground">Antes de ativar</p>
-              Para o seu amigo conseguir abrir as partituras, os PDFs desta setlist ficam com
-              acesso <strong>“qualquer pessoa com o link”</strong> (somente leitura) no seu Google
-              Drive. Ao parar de compartilhar, o ScoreFlow remove essa permissão.
+            <div className="flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <div className="grid gap-2">
+                <p className="font-medium">Os PDFs desta setlist ficarão públicos para quem tiver o link</p>
+                <ul className="list-disc space-y-1 pl-4 text-muted-foreground">
+                  <li>
+                    No seu Google Drive, cada PDF passa a ter acesso{" "}
+                    <strong className="text-foreground">“qualquer pessoa com o link”</strong>.
+                    Qualquer pessoa que receber o link (não só o seu amigo) pode ver e baixar os
+                    arquivos, mesmo sem conta no ScoreFlow.
+                  </li>
+                  <li>O link pode ser repassado adiante, e você não tem como saber quem abriu.</li>
+                  <li>
+                    Só compartilhe partituras que você tem direito de distribuir. Evite material
+                    com direitos autorais ou arquivos pessoais.
+                  </li>
+                  <li>
+                    Ao parar de compartilhar, o ScoreFlow remove a permissão que criou. Arquivos que
+                    já eram públicos antes continuam como estavam, e cópias que alguém já baixou
+                    não podem ser apagadas.
+                  </li>
+                </ul>
+              </div>
             </div>
-            <Button onClick={enable} disabled={busy !== null}>
+            <label className="flex cursor-pointer items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={acknowledged}
+                onChange={(e) => setAcknowledged(e.target.checked)}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+              />
+              Entendi que os PDFs ficarão acessíveis para qualquer pessoa com o link.
+            </label>
+            <Button onClick={enable} disabled={busy !== null || !acknowledged}>
               {busy === "share" ? <Loader2 className="animate-spin" /> : <Share2 />}
               Ativar compartilhamento
             </Button>
@@ -191,15 +222,17 @@ export function ShareDialog({
             )}
 
             <p className="text-xs text-muted-foreground">
-              Adicionou músicas depois? Ao salvar a edição da setlist, elas são liberadas
-              automaticamente.
+              Enquanto o link estiver ativo, os PDFs desta setlist podem ser abertos e baixados por
+              qualquer pessoa que tiver o link. Músicas adicionadas depois também ficam públicas
+              quando você salvar a edição da setlist.
             </p>
 
             {confirmingStop ? (
               <div className="grid gap-2 rounded-lg border border-destructive/40 p-3">
                 <p className="text-sm">
-                  O link e o QR code deixam de funcionar. Cópias já salvas por amigos continuam
-                  existindo, mas eles perdem o acesso aos PDFs.
+                  O link e o QR code deixam de funcionar e o ScoreFlow remove o acesso público aos
+                  PDFs no seu Drive. Setlists já salvas por amigos continuam existindo, mas eles
+                  perdem o acesso aos PDFs. Quem já baixou um arquivo mantém essa cópia.
                 </p>
                 <div className="flex justify-end gap-2">
                   <Button

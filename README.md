@@ -69,6 +69,8 @@ cp .env.example .env.local
 | `GOOGLE_CLIENT_SECRET` | Google Cloud → Credentials → OAuth client | **não** |
 | `NEXT_PUBLIC_GOOGLE_API_KEY` | Google Cloud → Credentials → API key | sim (restrinja por referrer) |
 | `NEXT_PUBLIC_GOOGLE_APP_ID` | Google Cloud → Project number | sim |
+| `GOOGLE_TOKEN_ENCRYPTION_KEY` | `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` (não troque em produção) | **não** |
+| `NEXT_PUBLIC_PRIVACY_CONTACT_EMAIL` | E-mail de contato exibido em `/privacy` | sim |
 
 ## 5. Rodar
 

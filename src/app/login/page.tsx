@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Music2 } from "lucide-react";
 import { LoginButton } from "@/components/login/login-button";
 
@@ -7,7 +8,7 @@ const ERRORS: Record<string, string> = {
   auth_failed: "Não foi possível concluir o login. Tente novamente.",
   missing_code: "Resposta de login inválida. Tente novamente.",
   token_storage:
-    "Login feito, mas não conseguimos guardar a conexão com o Google. Verifique a SUPABASE_SERVICE_ROLE_KEY.",
+    "Login feito, mas não conseguimos guardar a conexão com o Google. Verifique a SUPABASE_SERVICE_ROLE_KEY e a GOOGLE_TOKEN_ENCRYPTION_KEY.",
   drive_scope:
     "Para abrir seus PDFs, o ScoreFlow precisa de acesso aos arquivos que você selecionar no Google Drive. Marque essa permissão na tela de consentimento e tente de novo.",
 };
@@ -44,6 +45,14 @@ export default function LoginPage({
         )}
 
         <LoginButton next={searchParams.next} />
+
+        <p className="mt-6 text-center text-xs text-muted-foreground">
+          Ao entrar, você concorda com a nossa{" "}
+          <Link href="/privacy" className="underline underline-offset-4 hover:text-foreground">
+            Política de Privacidade
+          </Link>
+          .
+        </p>
       </div>
     </main>
   );

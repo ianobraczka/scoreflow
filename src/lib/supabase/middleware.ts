@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-const PUBLIC_PREFIXES = ["/login", "/auth"];
+const PUBLIC_PREFIXES = ["/login", "/auth", "/privacy"];
 
 /** Renova a sessão do Supabase e protege as rotas privadas. */
 export async function updateSession(request: NextRequest) {

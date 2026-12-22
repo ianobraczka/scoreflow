@@ -1,5 +1,6 @@
 import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { decryptToken, encryptToken } from "@/lib/google/token-crypto";
 
 export const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 
@@ -49,12 +50,12 @@ export async function saveGoogleTokens(
     updated_at: new Date().toISOString(),
   };
   if (tokens.accessToken) {
-    row.access_token = tokens.accessToken;
+    row.access_token = encryptToken(tokens.accessToken);
     row.expires_at = new Date(
       Date.now() + (tokens.expiresInSeconds ?? 3500) * 1000,
     ).toISOString();
   }
-  if (tokens.refreshToken) row.refresh_token = tokens.refreshToken;
+  if (tokens.refreshToken) row.refresh_token = encryptToken(tokens.refreshToken);
 
   const { error } = await admin
     .from("google_tokens")
@@ -81,12 +82,27 @@ export async function getValidGoogleAccessToken(
     );
   }
 
-  const expiresAt = data.expires_at ? new Date(data.expires_at).getTime() : 0;
-  if (data.access_token && expiresAt - Date.now() > EXPIRY_SKEW_MS) {
-    return { access_token: data.access_token, expires_at: expiresAt };
+  const storedAccess = data.access_token ? decryptToken(data.access_token) : null;
+  const storedRefresh = data.refresh_token ? decryptToken(data.refresh_token) : null;
+
+  // Linhas gravadas antes da criptografia: regrava cifradas na primeira leitura.
+  if (storedAccess?.legacy || storedRefresh?.legacy) {
+    const { error: migrateError } = await admin
+      .from("google_tokens")
+      .update({
+        ...(storedAccess?.legacy ? { access_token: encryptToken(storedAccess.value) } : {}),
+        ...(storedRefresh?.legacy ? { refresh_token: encryptToken(storedRefresh.value) } : {}),
+      })
+      .eq("user_id", userId);
+    if (migrateError) throw migrateError;
   }
 
-  if (!data.refresh_token) {
+  const expiresAt = data.expires_at ? new Date(data.expires_at).getTime() : 0;
+  if (storedAccess && expiresAt - Date.now() > EXPIRY_SKEW_MS) {
+    return { access_token: storedAccess.value, expires_at: expiresAt };
+  }
+
+  if (!storedRefresh) {
     throw new GoogleAuthError(
       "reauth_required",
       "Sem refresh token do Google. Faça login novamente.",
@@ -99,7 +115,7 @@ export async function getValidGoogleAccessToken(
     body: new URLSearchParams({
       client_id: process.env.GOOGLE_CLIENT_ID!,
       client_secret: process.env.GOOGLE_CLIENT_SECRET!,
-      refresh_token: data.refresh_token,
+      refresh_token: storedRefresh.value,
       grant_type: "refresh_token",
     }),
     cache: "no-store",
@@ -134,7 +150,7 @@ export async function getValidGoogleAccessToken(
   const { error: updateError } = await admin
     .from("google_tokens")
     .update({
-      access_token: json.access_token,
+      access_token: encryptToken(json.access_token),
       expires_at: new Date(newExpiresAt).toISOString(),
       updated_at: new Date().toISOString(),
     })
