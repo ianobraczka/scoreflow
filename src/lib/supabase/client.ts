@@ -1,12 +1,8 @@
-import { createBrowserClient } from "@supabase/ssr"
-import type { Database } from "@/lib/database.types"
-
-let client: ReturnType<typeof createBrowserClient<Database>> | undefined
+import { createBrowserClient } from "@supabase/ssr";
 
 export function createClient() {
-  client ??= createBrowserClient<Database>(
+  return createBrowserClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!
-  )
-  return client
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+  );
 }

@@ -1,12 +1,14 @@
-import "server-only"
-import { createClient } from "@supabase/supabase-js"
-import type { Database } from "@/lib/database.types"
+import "server-only";
+import { createClient } from "@supabase/supabase-js";
 
-// Ignora RLS. Use apenas em código de servidor e somente para a tabela google_tokens.
+/**
+ * Client com service_role: ignora RLS. USAR APENAS NO SERVIDOR e somente para
+ * a tabela `google_tokens`. Nunca importar de um Client Component.
+ */
 export function createAdminClient() {
-  return createClient<Database>(
+  return createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SECRET_KEY!,
-    { auth: { persistSession: false, autoRefreshToken: false } }
-  )
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
+    { auth: { persistSession: false, autoRefreshToken: false } },
+  );
 }

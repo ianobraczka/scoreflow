@@ -1,114 +1,130 @@
 # ScoreFlow
 
-Web app responsivo (celular, iPad e desktop) para organizar e ler partituras em PDF que **continuam no Google Drive do usuário**.
+Web app responsivo (mobile / iPad / desktop) para organizar e ler partituras em PDF
+**que continuam no Google Drive do usuário**.
 
-- **Stack:** Next.js 16 (App Router, Turbopack, Cache Components) · TypeScript · Tailwind CSS v4 · shadcn/ui (Base UI) · Lucide
-- **Backend:** Supabase (Postgres + RLS + Auth com Google)
-- **Google:** Picker API + Drive API v3 (escopo `drive.file`)
-- **PDF:** `react-pdf` / `pdfjs-dist`
+Stack: Next.js 14 (App Router) · TypeScript · Tailwind · shadcn/ui (Radix) · Supabase (Postgres + Auth Google) ·
+Google Picker + Drive API v3 (`drive.file`) · `react-pdf`.
 
 ## Como funciona
 
-1. O login é feito só com Google, via Supabase, pedindo `email profile drive.file` com `access_type=offline` e `prompt=consent`.
-2. Em `/auth/callback`, o `provider_refresh_token`, que o Supabase **não persiste**, é criptografado com AES-256-GCM e salvo na tabela `google_tokens`. Essa tabela não tem policies nem grants, então só o servidor consegue lê-la.
-3. `GET /api/google/token` valida a sessão do Supabase e devolve um `access_token` do Google válido, renovando pelo refresh token quando necessário.
-4. O Google Picker usa esse token. Os PDFs escolhidos ficam autorizados para o app (`drive.file`), e só os metadados são salvos em `scores`.
-5. O leitor baixa o PDF direto de `googleapis.com/drive/v3/files/{id}?alt=media` com o Bearer token e o renderiza no navegador. O arquivo nunca passa pelo nosso servidor.
-
-## Estrutura
-
 ```
-supabase/migrations/20261210000000_init.sql   # tabelas, RLS, grants e RPCs
-src/
-  proxy.ts                                    # (antigo middleware) sessão + proteção de rotas
-  app/
-    login/page.tsx                            # tela de login
-    auth/callback/route.ts                    # troca o code pela sessão e salva os tokens Google
-    api/google/token/route.ts                 # access_token válido para o front
-    (app)/layout.tsx                          # shell autenticado (sidebar / tab bar)
-    (app)/library/page.tsx                    # biblioteca
-    (app)/setlists/page.tsx                   # lista de setlists
-    (app)/setlists/[id]/page.tsx              # setlist (reordenação por arrastar)
-    play/[scoreId]/page.tsx                   # leitor em tela cheia (?setlist=<id>)
-  components/
-    app-shell.tsx, providers.tsx, confirm-dialog.tsx
-    auth/        login-panel, google-sign-in-button
-    library/     library-provider (estado + mutações), library-view, score-card,
-                 edit-score-dialog, add-to-setlists-dialog, import-drive-button
-    setlists/    setlists-view, setlist-detail-view, setlist-form-dialog, add-scores-dialog
-    viewer/      score-viewer (gestos, teclado, barra), pdf-stage (react-pdf), use-stage-device
-    ui/          componentes shadcn
-  lib/
-    supabase/    client, server, admin (secret key), proxy
-    google/      sign-in, access-token, picker, drive, tokens (server), token-crypto (server)
-    database.types.ts, types.ts, music.ts, errors.ts
+Login Google (Supabase) ──► /auth/callback ──► guarda provider_refresh_token (tabela google_tokens, só service_role)
+                                   │
+Browser ── GET /api/google/token ──┴─► valida sessão Supabase → devolve access_token do Google (renova se expirou)
+   │
+   ├─ Google Picker (access_token) ─► usuário escolhe PDFs ─► salva só metadados em `scores`
+   └─ Viewer: fetch https://www.googleapis.com/drive/v3/files/{id}?alt=media (Bearer) ─► react-pdf
 ```
 
-## Configuração
+Nenhum PDF passa pelo nosso servidor.
 
-### 1. Supabase
+## 1. Pré-requisitos
 
-1. Crie um projeto em [supabase.com](https://supabase.com).
-2. No **SQL Editor**, cole e rode `supabase/migrations/20261210000000_init.sql`.
-3. Em **Authentication → URL Configuration**:
-   - **Site URL:** `http://localhost:3000` (depois, o domínio de produção)
-   - **Redirect URLs:** `http://localhost:3000/auth/callback` e `https://SEU-DOMINIO/auth/callback`
-4. Em **Authentication → Sign In / Providers → Google**, ative o provider e cole o Client ID e o Client Secret (passo 2). Desative os outros métodos de login, como e-mail.
-
-### 2. Google Cloud Console
-
-1. Crie (ou escolha) um projeto e ative a **Google Drive API** e a **Google Picker API** em *APIs & Services → Library*.
-2. **OAuth consent screen / Google Auth Platform:**
-   - Escopos: `.../auth/userinfo.email`, `.../auth/userinfo.profile`, `.../auth/drive.file`
-   - Enquanto o app estiver em modo **Testing**, adicione seu e-mail como *test user*. Nesse modo, o Google **expira refresh tokens em 7 dias**. Publique o app para que isso não aconteça.
-3. **Credentials → Create credentials → OAuth client ID → Web application:**
-   - *Authorized JavaScript origins:* `http://localhost:3000`, `https://SEU-DOMINIO`
-   - *Authorized redirect URIs:* `https://<project-ref>.supabase.co/auth/v1/callback`
-   - Use esse Client ID e esse Secret no Supabase **e** no `.env.local`.
-4. **Credentials → Create credentials → API key:** restrinja à *Google Picker API* e a *HTTP referrers* `http://localhost:3000/*` e `https://SEU-DOMINIO/*`.
-5. Pegue o **Project number** (só dígitos) no *Dashboard / Project settings*. Ele vai em `NEXT_PUBLIC_GOOGLE_APP_ID`. Sem ele, o `drive.file` não libera os arquivos escolhidos no Picker.
-
-### 3. Variáveis de ambiente
+- Node 18.18+ (o repositório tem `.nvmrc` = 20)
+- Conta no [Supabase](https://supabase.com) e no [Google Cloud Console](https://console.cloud.google.com)
 
 ```bash
+nvm use            # Node 20
+npm install        # também copia o worker do pdf.js para public/
 cp .env.example .env.local
 ```
 
-| Variável | Onde encontrar |
-| --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Project Settings → API (Project URL) |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase → API Keys → Publishable key (ou a `anon` legada) |
-| `SUPABASE_SECRET_KEY` | Supabase → API Keys → Secret key (ou a `service_role` legada). **Só no servidor.** |
-| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth Client do passo 2.3 (o mesmo configurado no Supabase) |
-| `NEXT_PUBLIC_GOOGLE_API_KEY` | API key do passo 2.4 |
-| `NEXT_PUBLIC_GOOGLE_APP_ID` | Project number do passo 2.5 |
-| `GOOGLE_TOKEN_ENCRYPTION_KEY` | `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
+## 2. Supabase
 
-### 4. Rodar
+1. Crie um projeto.
+2. **SQL Editor** → cole e execute `supabase/schema.sql` (tabelas, RLS, função de reordenação).
+3. **Project Settings → API**: copie `Project URL`, `anon public` e `service_role` para o `.env.local`.
+4. **Authentication → Providers → Google**: habilite e informe o *Client ID* e *Client Secret* do passo 3.
+5. **Authentication → URL Configuration**
+   - Site URL: `http://localhost:3000`
+   - Redirect URLs: `http://localhost:3000/auth/callback` (adicione também a URL de produção depois)
+
+## 3. Google Cloud Console
+
+1. Crie/seleciona um projeto. Anote o **Project number** (Dashboard → Project info) → `NEXT_PUBLIC_GOOGLE_APP_ID`.
+2. **APIs & Services → Library**: habilite **Google Drive API** e **Google Picker API**.
+3. **OAuth consent screen**
+   - Tipo *External*; adicione seu e-mail em *Test users* enquanto estiver em modo *Testing*.
+   - **Scopes**: `.../auth/userinfo.email`, `.../auth/userinfo.profile` e `https://www.googleapis.com/auth/drive.file`.
+4. **Credentials → Create credentials → OAuth client ID → Web application**
+   - *Authorized JavaScript origins*: `http://localhost:3000`
+   - *Authorized redirect URIs*: `https://<SEU-PROJECT-REF>.supabase.co/auth/v1/callback`
+   - Copie *Client ID* e *Client secret* → `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`
+     (e também no provider Google do Supabase).
+5. **Credentials → Create credentials → API key** → `NEXT_PUBLIC_GOOGLE_API_KEY`.
+   Restrinja: *Application restrictions* = HTTP referrers (`http://localhost:3000/*` e seu domínio) e
+   *API restrictions* = Google Picker API.
+
+## 4. Variáveis de ambiente (`.env.local`)
+
+| Variável | Onde obter | Exposta ao browser? |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SITE_URL` | URL do app (`http://localhost:3000`) | sim |
+| `NEXT_PUBLIC_SUPABASE_URL` | Supabase → Settings → API → Project URL | sim |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase → Settings → API → anon public | sim |
+| `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Settings → API → service_role | **não** (só servidor) |
+| `GOOGLE_CLIENT_ID` | Google Cloud → Credentials → OAuth client | não |
+| `GOOGLE_CLIENT_SECRET` | Google Cloud → Credentials → OAuth client | **não** |
+| `NEXT_PUBLIC_GOOGLE_API_KEY` | Google Cloud → Credentials → API key | sim (restrinja por referrer) |
+| `NEXT_PUBLIC_GOOGLE_APP_ID` | Google Cloud → Project number | sim |
+
+## 5. Rodar
 
 ```bash
-npm install
-npm run dev      # http://localhost:3000
+npm run dev     # http://localhost:3000
 ```
 
-## Modo palco (leitor)
+## Rotas
 
-| Ação | Toque | Teclado / pedal |
+| Rota | Tela |
+| --- | --- |
+| `/login` | Login com Google (sem topbar) |
+| `/` | Minhas Setlists (busca, cards, menu offline / duplicar / excluir) |
+| `/setlists/new` | Nova setlist (`?from=<id>` duplica uma existente) |
+| `/setlists/[id]` | Detalhe: lista numerada e botão Modo Palco |
+| `/setlists/[id]/edit` | Editar setlist |
+| `/play/[scoreId]?setlistId=...` | Leitor / Modo Palco |
+
+Rotas privadas redirecionam para `/login` e voltam à rota original após o login (cookie `sf_next`).
+A tela de Biblioteca separada foi removida: PDFs entram direto na setlist pelo Google Picker. Tom, compositor, BPM e
+tags de cada música são editados pelo lápis na lista do detalhe da setlist.
+
+## Tema
+
+Claro/escuro via `next-themes` (classe `dark`, padrão = sistema). Tokens em `src/app/globals.css`;
+accent sky-500 (claro) / sky-400 (escuro).
+
+## Atalhos do leitor
+
+| Ação | Teclado | Toque |
 | --- | --- | --- |
-| Próxima página | Tocar no terço direito ou deslizar para a esquerda | `→`, `PageDown`, `↓`, `Espaço`, `Enter` |
-| Página anterior | Tocar no terço esquerdo ou deslizar para a direita | `←`, `PageUp`, `↑`, `Shift+Espaço` |
-| Mostrar/ocultar barra | Tocar no centro | — |
-| Zoom | Pinça; botões na barra | `+` `-` `0`, `Ctrl + roda` |
-| Próxima / anterior música (setlist) | Botões na barra, ou avançar duas vezes na última página | `N` / `P` |
-| Tela cheia / sair | Botões na barra | `F` / `Esc` |
+| Próxima / anterior página | `→` `PageDown` `Espaço` / `←` `PageUp` `Shift+Espaço` | tocar 28% direito / esquerdo, ou deslizar |
+| Na última página, avançar | pula para a 1ª página da próxima música | idem |
+| Mostrar/ocultar topbar e rodapé | `H` | tocar no centro |
+| Inverter cores da folha | `I` | botão "Inverter Cores" |
+| Zoom | `+` `-` `0`, `Ctrl`+roda | pinça |
+| Próxima / anterior música (setlist) | `]` `[` | botões do rodapé |
+| Tela cheia | `F` | botão na barra |
+| Voltar | `Esc` | seta de voltar |
 
-- `↓`, `PageDown` e `Espaço` primeiro **rolam** a página ampliada e só viram a página quando chegam ao fim. Isso funciona bem com pedais Bluetooth.
-- A página anterior e a seguinte ficam pré-renderizadas, e em setlists o PDF da próxima música é baixado antes, para trocas instantâneas.
-- A tela fica acesa enquanto o leitor está aberto (Wake Lock), e o **modo noturno** inverte as cores da partitura.
-- No iPad, use *Compartilhar → Adicionar à Tela de Início* para abrir em tela cheia (`display: standalone`).
+## Offline
 
-## Limitações conhecidas da v1
+"Deixar disponível offline" (menu do card) baixa os PDFs da setlist para o IndexedDB (`scoreflow-offline`) e salva
+a lista de músicas. O leitor usa o IndexedDB antes do Drive e, sem rede, monta a fila a partir do cache.
+Limite atual: não há service worker; a página precisa já estar carregada (ou ser aberta com rede) para o app
+iniciar. Para abrir o app 100% sem rede, o próximo passo é transformá-lo em PWA.
 
-- Com `drive.file`, **escolher uma pasta** no Picker não dá acesso aos PDFs dentro dela. Por isso, o Picker navega pelas pastas, mas seleciona apenas PDFs (com seleção múltipla).
-- O Google Picker tem suporte limitado em navegadores de celular. Se ele falhar no telefone, importe pelo desktop ou pelo iPad e leia em qualquer dispositivo.
-- Os PDFs ficam em cache só na memória da aba. Modo offline (Service Worker) é um bom próximo passo.
+## Notas e limitações da v1
+
+- **Escopo `drive.file`**: o app só enxerga arquivos escolhidos no Picker por este mesmo projeto OAuth.
+  Se um PDF for movido para a lixeira / tiver o acesso revogado, o leitor mostra uma mensagem e permite reimportar.
+- **Pastas**: no Picker é possível *navegar* por pastas, mas com `drive.file` selecionar uma pasta não concede acesso aos
+  arquivos dentro dela — por isso a seleção é por arquivo (multi-seleção habilitada).
+- `google_tokens` guarda o refresh token com RLS ligado e **sem policies** (inacessível pela anon key); só as rotas de
+  servidor com `service_role` leem/gravam. Considere criptografar essas colunas (ex.: Supabase Vault) em produção.
+- O app em modo *Testing* no Google emite refresh tokens que expiram em 7 dias; publique o consent screen
+  (ou verifique o app) para uso real. Quando o refresh falha, a UI oferece **Reconectar Google**.
+- O worker do pdf.js é copiado para `public/pdf.worker.min.mjs` (script `scripts/copy-pdf-worker.mjs`); não versionado.
+- Possíveis próximos passos: PWA com service worker (abrir o app sem rede), anotações, pré-carregamento da próxima música, importar via pasta
+  com `drive.readonly`, busca full-text no Postgres.

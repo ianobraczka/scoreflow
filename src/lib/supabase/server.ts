@@ -1,30 +1,28 @@
-import "server-only"
-import { createServerClient } from "@supabase/ssr"
-import { cookies } from "next/headers"
-import type { Database } from "@/lib/database.types"
+import { createServerClient } from "@supabase/ssr";
+import { cookies } from "next/headers";
 
-export async function createClient() {
-  const cookieStore = await cookies()
+/** Client do Supabase para Server Components, Route Handlers e Server Actions. */
+export function createClient() {
+  const cookieStore = cookies();
 
-  return createServerClient<Database>(
+  return createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {
         getAll() {
-          return cookieStore.getAll()
+          return cookieStore.getAll();
         },
         setAll(cookiesToSet) {
           try {
             cookiesToSet.forEach(({ name, value, options }) =>
-              cookieStore.set(name, value, options)
-            )
+              cookieStore.set(name, value, options),
+            );
           } catch {
-            // Chamado a partir de um Server Component: a renovação da sessão
-            // é feita pelo proxy (src/proxy.ts).
+            // Chamado de um Server Component: ignorar — o middleware renova a sessão.
           }
         },
       },
-    }
-  )
+    },
+  );
 }

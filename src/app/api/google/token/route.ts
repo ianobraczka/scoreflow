@@ -1,30 +1,43 @@
-import { NextResponse } from "next/server"
-import { createClient } from "@/lib/supabase/server"
-import { GoogleReauthRequiredError, getValidGoogleAccessToken } from "@/lib/google/tokens"
+import { NextResponse } from "next/server";
+import { createClient } from "@/lib/supabase/server";
+import { GoogleAuthError, getValidGoogleAccessToken } from "@/lib/google/server";
 
-const NO_STORE = { "Cache-Control": "no-store, max-age=0" }
+export const dynamic = "force-dynamic";
 
+const NO_STORE = { "Cache-Control": "no-store, max-age=0" };
+
+/**
+ * GET /api/google/token
+ * Valida a sessão do Supabase e devolve um access_token do Google válido
+ * (renovado via refresh token quando necessário).
+ */
 export async function GET() {
-  const supabase = await createClient()
+  const supabase = createClient();
   const {
     data: { user },
-  } = await supabase.auth.getUser()
+  } = await supabase.auth.getUser();
 
   if (!user) {
-    return NextResponse.json({ error: "unauthenticated" }, { status: 401, headers: NO_STORE })
+    return NextResponse.json(
+      { error: "unauthenticated" },
+      { status: 401, headers: NO_STORE },
+    );
   }
 
   try {
-    const token = await getValidGoogleAccessToken(user.id)
-    return NextResponse.json(token, { headers: NO_STORE })
-  } catch (error) {
-    if (error instanceof GoogleReauthRequiredError) {
+    const token = await getValidGoogleAccessToken(user.id);
+    return NextResponse.json(token, { headers: NO_STORE });
+  } catch (err) {
+    if (err instanceof GoogleAuthError) {
       return NextResponse.json(
-        { error: "google_reauth_required", message: error.message },
-        { status: 401, headers: NO_STORE }
-      )
+        { error: err.code, message: err.message },
+        { status: err.code === "reauth_required" ? 401 : 502, headers: NO_STORE },
+      );
     }
-    console.error("[api/google/token]", error)
-    return NextResponse.json({ error: "token_refresh_failed" }, { status: 502, headers: NO_STORE })
+    console.error("[api/google/token]", err);
+    return NextResponse.json(
+      { error: "internal_error" },
+      { status: 500, headers: NO_STORE },
+    );
   }
 }

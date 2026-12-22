@@ -1,8 +1,6 @@
-import type { Metadata } from "next"
-import { SetlistsView } from "@/components/setlists/setlists-view"
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Setlists" }
-
-export default function SetlistsPage() {
-  return <SetlistsView />
+// A listagem de setlists agora é a Home.
+export default function SetlistsIndex() {
+  redirect("/");
 }

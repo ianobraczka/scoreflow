@@ -1,106 +1,104 @@
-import { getGoogleAccessToken } from "@/lib/google/access-token"
+"use client";
 
-export type PickedDriveFile = {
-  id: string
-  name: string
-  mimeType: string
+import type { PickedFile } from "@/types";
+import { getGoogleAccessToken } from "./token-client";
+
+let pickerLoader: Promise<void> | null = null;
+
+function loadScript(src: string) {
+  return new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      `script[src="${src}"]`,
+    );
+    if (existing) {
+      if (typeof gapi !== "undefined") resolve();
+      else {
+        existing.addEventListener("load", () => resolve());
+        existing.addEventListener("error", () => reject(new Error("Falha ao carregar o Google API")));
+      }
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = src;
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error("Falha ao carregar o Google API"));
+    document.head.appendChild(script);
+  });
 }
 
-let pickerApiPromise: Promise<void> | null = null
-
-function loadPickerApi(): Promise<void> {
-  if (typeof window === "undefined") return Promise.reject(new Error("Picker só roda no navegador"))
-
-  pickerApiPromise ??= new Promise<void>((resolve, reject) => {
-    const onScriptReady = () => {
-      window.gapi.load("picker", {
-        callback: () => resolve(),
-        onerror: () => reject(new Error("Falha ao carregar o Google Picker")),
-      })
-    }
-
-    if (window.gapi) {
-      onScriptReady()
-      return
-    }
-
-    const script = document.createElement("script")
-    script.src = "https://apis.google.com/js/api.js"
-    script.async = true
-    script.defer = true
-    script.onload = onScriptReady
-    script.onerror = () => {
-      pickerApiPromise = null
-      reject(new Error("Falha ao carregar a API do Google"))
-    }
-    document.head.appendChild(script)
-  })
-
-  return pickerApiPromise
+function loadPickerApi() {
+  if (!pickerLoader) {
+    pickerLoader = loadScript("https://apis.google.com/js/api.js")
+      .then(
+        () =>
+          new Promise<void>((resolve, reject) => {
+            gapi.load("picker", {
+              callback: () => resolve(),
+              onerror: () => reject(new Error("Falha ao carregar o Google Picker")),
+            });
+          }),
+      )
+      .catch((err) => {
+        pickerLoader = null; // permite nova tentativa
+        throw err;
+      });
+  }
+  return pickerLoader;
 }
 
 /**
- * Abre o Google Picker filtrado para PDFs. Resolve com os arquivos escolhidos
- * (lista vazia se o usuário cancelar).
+ * Abre o Google Picker oficial filtrado para PDFs e resolve com os arquivos
+ * escolhidos ([] se o usuário cancelar).
  *
- * Com o escopo drive.file, o app só ganha acesso aos arquivos escolhidos aqui,
- * e só se `setAppId` receber o número do projeto do Google Cloud.
+ * Com o escopo `drive.file`, o app só passa a ter acesso aos arquivos que o
+ * usuário seleciona aqui — por isso `setAppId` (número do projeto) é obrigatório.
  */
-export async function openDrivePdfPicker(): Promise<PickedDriveFile[]> {
-  const [accessToken] = await Promise.all([getGoogleAccessToken(), loadPickerApi()])
-  const { picker } = window.google
+export async function openPdfPicker(): Promise<PickedFile[]> {
+  const apiKey = process.env.NEXT_PUBLIC_GOOGLE_API_KEY;
+  const appId = process.env.NEXT_PUBLIC_GOOGLE_APP_ID;
+  if (!apiKey || !appId) {
+    throw new Error(
+      "Configure NEXT_PUBLIC_GOOGLE_API_KEY e NEXT_PUBLIC_GOOGLE_APP_ID no .env.local.",
+    );
+  }
 
-  const pdfView = new picker.DocsView(picker.ViewId.DOCS)
-    .setMimeTypes("application/pdf")
-    .setIncludeFolders(true)
-    .setSelectFolderEnabled(false)
-    .setMode(picker.DocsViewMode.LIST)
+  const [token] = await Promise.all([getGoogleAccessToken(), loadPickerApi()]);
 
-  const sharedDrivesView = new picker.DocsView(picker.ViewId.DOCS)
-    .setMimeTypes("application/pdf")
-    .setEnableDrives(true)
-    .setIncludeFolders(true)
-    .setSelectFolderEnabled(false)
+  return new Promise<PickedFile[]>((resolve) => {
+    const view = new google.picker.DocsView(google.picker.ViewId.DOCS)
+      .setMimeTypes("application/pdf")
+      .setIncludeFolders(true) // permite navegar entre pastas
+      .setSelectFolderEnabled(false) // mas só seleciona arquivos
+      .setMode(google.picker.DocsViewMode.LIST);
 
-  const uploadView = new picker.DocsUploadView().setIncludeFolders(true)
-
-  return new Promise((resolve) => {
-    const builder = new picker.PickerBuilder()
-      .setAppId(process.env.NEXT_PUBLIC_GOOGLE_APP_ID!)
-      .setDeveloperKey(process.env.NEXT_PUBLIC_GOOGLE_API_KEY!)
-      .setOAuthToken(accessToken)
+    const picker = new google.picker.PickerBuilder()
+      .addView(view)
+      .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+      .setOAuthToken(token)
+      .setDeveloperKey(apiKey)
+      .setAppId(appId)
       .setLocale("pt-BR")
-      .setTitle("Selecione partituras em PDF")
-      .setOrigin(window.location.origin)
-      .enableFeature(picker.Feature.MULTISELECT_ENABLED)
-      .enableFeature(picker.Feature.SUPPORT_DRIVES)
-      .setSelectableMimeTypes("application/pdf")
-      .addView(pdfView)
-      .addView(sharedDrivesView)
-      .addView(uploadView)
+      .setTitle("Importar partituras (PDF)")
       .setCallback((data: google.picker.ResponseObject) => {
-        const action = data[picker.Response.ACTION]
-        if (action === picker.Action.PICKED) {
-          const docs = data[picker.Response.DOCUMENTS] ?? []
+        const action = data[google.picker.Response.ACTION];
+        if (action === google.picker.Action.PICKED) {
+          const docs = (data[google.picker.Response.DOCUMENTS] ?? []) as unknown as Array<
+            Record<string, unknown>
+          >;
           resolve(
-            docs
-              .filter((doc) => doc[picker.Document.MIME_TYPE] === "application/pdf")
-              .map((doc) => ({
-                id: doc[picker.Document.ID],
-                name: doc[picker.Document.NAME] ?? "Partitura sem título",
-                mimeType: "application/pdf",
-              }))
-          )
-        } else if (action === picker.Action.CANCEL) {
-          resolve([])
+            docs.map((d) => ({
+              id: String(d[google.picker.Document.ID]),
+              name: String(d[google.picker.Document.NAME]),
+            })),
+          );
+        } else if (action === google.picker.Action.CANCEL) {
+          resolve([]);
         }
       })
+      .build();
 
-    const instance = builder.build()
-    instance.setVisible(true)
-  })
-}
-
-export function titleFromFileName(name: string) {
-  return name.replace(/\.pdf$/i, "").replace(/[_]+/g, " ").trim() || name
+    picker.setVisible(true);
+  });
 }
